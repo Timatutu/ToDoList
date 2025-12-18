@@ -1,0 +1,77 @@
+version: "3.9"
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: todo_db
+      POSTGRES_USER: todo_user
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    volumes:
+      - .:/app
+    ports:
+      - "8000:8000"
+    environment:
+      POSTGRES_DB: todo_db
+      POSTGRES_USER: todo_user
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      BOT_TOKEN: ${BOT_TOKEN}
+    depends_on:
+      - db
+      - redis
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sh -c "python bot_main.py"
+    volumes:
+      - .:/app
+    environment:
+      API_BASE_URL: http://web:8000/api
+      API_USERNAME: admin
+      API_PASSWORD: ${ADMIN_PASSWORD}
+      BOT_TOKEN: ${BOT_TOKEN}
+    depends_on:
+      - web
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sh -c "celery -A Todo_in.celery worker -l info"
+    volumes:
+      - .:/app
+    environment:
+      POSTGRES_DB: todo_db
+      POSTGRES_USER: todo_user
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_HOST: db
+      POSTGRES_PORT: "5432"
+      CELERY_BUNDLE_URL: redis://redis:6379/0
+      BOT_TOKEN: ${BOT_TOKEN}
+    depends_on:
+      - db
+      - redis
+
+volumes:
+  postgres_data:
+
+
